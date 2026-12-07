@@ -249,7 +249,7 @@ private readonly VAPID_PUBLIC_KEY = 'BAK5FgKQyu8FCx5PGSASQBtiyJt9JbZy63nD9dZ6vll
       this.deviceNotificationsEnabled = true;
 
       // 1. Registrar suscripción Push en segundo plano (si el Service Worker está activo)
-      if (this.swPush?.isEnabled && this.VAPID_PUBLIC_KEY !== 'TU_VAPID_PUBLIC_KEY_AQUI') {
+      if (this.swPush?.isEnabled) {
         const subscription = await this.swPush.requestSubscription({
           serverPublicKey: this.VAPID_PUBLIC_KEY
         });
