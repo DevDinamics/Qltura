@@ -1,8 +1,11 @@
 {
-    "rewrites": [
-      {
-        "source": "/(.*)",
-        "destination": "/index.html"
-      }
-    ]
-  }
+  "installCommand": "cd Q-ltura && npm install",
+  "buildCommand": "cd Q-ltura && npm run build",
+  "outputDirectory": "Q-ltura/www",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
+    }
+  ]
+}
