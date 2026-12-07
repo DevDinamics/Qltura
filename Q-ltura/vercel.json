@@ -1,7 +1,7 @@
 {
-  "installCommand": "cd Q-ltura && npm install",
-  "buildCommand": "cd Q-ltura && npm run build",
-  "outputDirectory": "Q-ltura/www",
+  "installCommand": "npm install",
+  "buildCommand": "npm run build",
+  "outputDirectory": "www",
   "rewrites": [
     {
       "source": "/(.*)",
