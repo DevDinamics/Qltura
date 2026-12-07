@@ -1,5 +1,8 @@
-import webpush from 'web-push';
+import { createRequire } from 'node:module';
 import { createClient } from '@sanity/client';
+
+const require = createRequire(import.meta.url);
+const webpush = require('web-push');
 
 const sanity = createClient({
   projectId: process.env['SANITY_PROJECT_ID']!,
@@ -17,11 +20,9 @@ export async function POST(request: Request) {
       process.env['VAPID_PRIVATE_KEY']!
     );
 
-    // Payload que envía Sanity desde el Webhook
     const body = await request.json().catch(() => ({}));
     const { title, description } = body;
 
-    // Formato exacto que espera ngsw-worker.js de Angular PWA
     const payload = JSON.stringify({
       notification: {
         title: title || 'Nuevo aviso en Q-ltura',
@@ -36,7 +37,6 @@ export async function POST(request: Request) {
       }
     });
 
-    // Consultar todos los dispositivos suscritos en Sanity
     const subs = await sanity.fetch(`*[_type == "pushSubscription"]{ _id, subscription }`);
 
     const results = await Promise.allSettled(
@@ -45,7 +45,6 @@ export async function POST(request: Request) {
           const subObj = JSON.parse(item.subscription);
           await webpush.sendNotification(subObj, payload);
         } catch (err: any) {
-          // Si el usuario revocó permisos o desinstaló la app (410 Gone), limpiar registro
           if (err.statusCode === 410 || err.statusCode === 404) {
             await sanity.delete(item._id);
           }
