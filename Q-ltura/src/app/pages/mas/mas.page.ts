@@ -2,6 +2,7 @@ import { Component, OnInit, OnDestroy, ViewChild, ChangeDetectorRef, inject } fr
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { SwPush } from '@angular/service-worker';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { 
@@ -77,11 +78,16 @@ export class MasPage implements OnInit, OnDestroy {
   private alertController = inject(AlertController);
   private themeService = inject(ThemeService);
   private authService = inject(AuthService);
+  private swPush = inject(SwPush, { optional: true });
   private router = inject(Router);
   private cdr = inject(ChangeDetectorRef);
 
+  // Reemplaza esto con tu llave pública VAPID generada en el paso 1
+private readonly VAPID_PUBLIC_KEY = 'BAK5FgKQyu8FCx5PGSASQBtiyJt9JbZy63nD9dZ6vllkUz0Lt1oP7Nm42opuekcVNx4pVlQpwszPlOJ0-LZ2KY4';
+
   isDarkMode: boolean = false;
-  desktopNotificationsEnabled: boolean = false;
+  deviceNotificationsEnabled: boolean = false;
+  isSubscribingPush: boolean = false;
 
   user: UserSession = {
     id: 'default',
@@ -144,7 +150,7 @@ export class MasPage implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    // Sincronizacion de tema
+    // Sincronización de tema
     this.themeService.isDarkMode$
       .pipe(takeUntil(this.destroy$))
       .subscribe(isDark => {
@@ -152,7 +158,7 @@ export class MasPage implements OnInit, OnDestroy {
         this.cdr.markForCheck();
       });
 
-    // Suscripcion a sesion activa
+    // Suscripción a sesión activa
     this.authService.currentUser$
       .pipe(takeUntil(this.destroy$))
       .subscribe(activeUser => {
@@ -163,9 +169,9 @@ export class MasPage implements OnInit, OnDestroy {
         }
       });
 
-    // Validacion de permisos de notificaciones de escritorio
-    if ('Notification' in window) {
-      this.desktopNotificationsEnabled = Notification.permission === 'granted';
+    // Validación inicial de permisos nativos
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      this.deviceNotificationsEnabled = Notification.permission === 'granted';
     }
   }
 
@@ -193,33 +199,113 @@ export class MasPage implements OnInit, OnDestroy {
     this.cdr.markForCheck();
   }
 
-  async toggleDesktopNotifications(event: any): Promise<void> {
+  async toggleDeviceNotifications(event: any): Promise<void> {
     const isChecked = event?.detail?.checked ?? event?.target?.checked ?? false;
 
-    if (isChecked) {
-      if (!('Notification' in window)) {
-        await this.mostrarAlerta('No compatible', 'Este navegador no soporta notificaciones de escritorio.');
-        this.desktopNotificationsEnabled = false;
+    if (!isChecked) {
+      this.deviceNotificationsEnabled = false;
+      if (this.swPush?.isEnabled) {
+        await this.swPush.unsubscribe().catch(() => null);
+      }
+      return;
+    }
+
+    // Validación especial para Safari en iOS cuando no está instalada como PWA
+    const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
+
+    if (isIos && !isStandalone) {
+      this.deviceNotificationsEnabled = false;
+      this.cdr.markForCheck();
+      await this.mostrarAlerta(
+        'Instala la app primero',
+        'En iPhone/iPad debes tocar el botón Compartir de Safari y seleccionar "Agregar a pantalla de inicio" para activar notificaciones push.'
+      );
+      return;
+    }
+
+    if (!('Notification' in window)) {
+      this.deviceNotificationsEnabled = false;
+      this.cdr.markForCheck();
+      await this.mostrarAlerta('No compatible', 'Este navegador no soporta notificaciones nativas.');
+      return;
+    }
+
+    this.isSubscribingPush = true;
+    this.cdr.markForCheck();
+
+    try {
+      const permission = await Notification.requestPermission();
+
+      if (permission !== 'granted') {
+        this.deviceNotificationsEnabled = false;
+        await this.mostrarAlerta(
+          'Permiso denegado',
+          'Debes permitir las notificaciones en la configuración de tu navegador o dispositivo.'
+        );
         return;
       }
 
-      const permission = await Notification.requestPermission();
-      if (permission === 'granted') {
-        this.desktopNotificationsEnabled = true;
-        new Notification('¡Notificaciones activadas!', {
-          body: `Hola ${this.user.name}, recibirás avisos importantes en tu pantalla.`,
-          icon: this.user.avatar
+      this.deviceNotificationsEnabled = true;
+
+      // 1. Registrar suscripción Push en segundo plano (si el Service Worker está activo)
+      if (this.swPush?.isEnabled && this.VAPID_PUBLIC_KEY !== 'TU_VAPID_PUBLIC_KEY_AQUI') {
+        const subscription = await this.swPush.requestSubscription({
+          serverPublicKey: this.VAPID_PUBLIC_KEY
         });
-      } else {
-        this.desktopNotificationsEnabled = false;
-        await this.mostrarAlerta(
-          'Permiso denegado',
-          'Debes permitir las notificaciones en la configuración de tu navegador.'
-        );
+
+        // Guardar la suscripción en tu backend / endpoint
+        await fetch('/api/save-subscription', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId: this.user.id,
+            email: this.user.email,
+            subscription
+          })
+        });
       }
-    } else {
-      this.desktopNotificationsEnabled = false;
+
+      // 2. Disparar notificación de confirmación usando Service Worker (compatible con iOS)
+      await this.triggerNativeNotification(
+        '¡Notificaciones activadas!',
+        `Hola ${this.user.name}, recibirás avisos importantes en tu dispositivo.`,
+        this.user.avatar
+      );
+
+    } catch (error) {
+      console.error('Error al suscribir notificaciones push:', error);
+      this.deviceNotificationsEnabled = false;
+      await this.mostrarAlerta(
+        'No se pudo activar',
+        'Ocurrió un problema al registrar el dispositivo. Asegúrate de estar usando la versión desplegada en HTTPS.'
+      );
+    } finally {
+      this.isSubscribingPush = false;
+      this.cdr.markForCheck();
     }
+  }
+
+  private async triggerNativeNotification(title: string, body: string, icon?: string): Promise<void> {
+    if (!('Notification' in window) || Notification.permission !== 'granted') {
+      return;
+    }
+
+    const options: NotificationOptions = {
+      body,
+      icon: icon || 'assets/icon/ios/192.png',
+      badge: 'assets/icon/ios/72.png'
+    };
+
+    if ('serviceWorker' in navigator) {
+      const registration = await navigator.serviceWorker.ready;
+      if (registration && 'showNotification' in registration) {
+        await registration.showNotification(title, options);
+        return;
+      }
+    }
+
+    new Notification(title, options);
   }
 
   saveProfile(modal: IonModal): void {

@@ -182,12 +182,13 @@
             <div class="settings-card">
               <div class="setting-row">
                 <div class="row-info">
-                  <span class="row-title">Alertas en la computadora</span>
-                  <span class="row-desc">Recibe avisos visuales directos en el sistema operativo</span>
+                  <span class="row-title">Notificaciones en este dispositivo</span>
+                  <span class="row-desc">Recibe avisos directos en tu celular o computadora aunque la app esté cerrada</span>
                 </div>
                 <ion-toggle 
-                  [checked]="desktopNotificationsEnabled" 
-                  (ionChange)="toggleDesktopNotifications($event)" 
+                  [checked]="deviceNotificationsEnabled" 
+                  [disabled]="isSubscribingPush"
+                  (ionChange)="toggleDeviceNotifications($event)" 
                   mode="ios">
                 </ion-toggle>
               </div>
